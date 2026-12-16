@@ -45,8 +45,26 @@ if [[ $mode == xcui-test ]]; then
   done
   (( has_parallel_setting )) || xcode_args+=(-parallel-testing-enabled NO)
   if (( ! has_destination )); then
-    device_id=$(/usr/bin/xcrun simctl list devices available |
-      /usr/bin/sed -nE '/iPhone/{s/.*\(([0-9A-Fa-f-]{36})\).*/\1/p;q;}')
+    device_id=$(/usr/bin/xcrun simctl list devices available -j |
+      /usr/bin/python3 -c '
+import json, re, sys
+data = json.load(sys.stdin).get("devices", {})
+best = None
+for runtime, devices in data.items():
+    m = re.match(r"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-(\d+(?:-\d+)*)(.*)$", runtime)
+    if not m:
+        continue
+    version = tuple(int(p) for p in m.group(1).split("-"))
+    is_standard = 1 if not m.group(2) else 0
+    for d in devices:
+        if d.get("isAvailable") and "iPhone" in d.get("name", "") and d.get("udid"):
+            key = (version, is_standard)
+            if best is None or key > best[0]:
+                best = (key, d["udid"])
+            break
+if best:
+    print(best[1])
+')
     [[ -n $device_id ]] || {
       print -u2 -- "error: no available iPhone simulator"
       exit 1

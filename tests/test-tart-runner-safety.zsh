@@ -635,6 +635,36 @@ test_configs_and_manifests_parse_cleanly() {
     fail "plugin manifest versions differ: claude=$claude_ver codex=$codex_ver"
 }
 
+test_run_xcode_prefers_newest_standard_ios_simulator() {
+  local case_root="$TMP/sim-select"
+  local script_excerpt="$case_root/select.py" selected
+  mkdir -p "$case_root"
+  /usr/bin/awk "/python3 -c '/{flag=1;next}/^'\)/{flag=0}flag" \
+    "$ROOT/skills/tart-xcode-runner/references/run-xcode.sh" >"$script_excerpt"
+  [[ -s $script_excerpt ]] || fail "could not extract simulator selector from run-xcode.sh"
+  selected=$(/usr/bin/python3 "$script_excerpt" <<'EOF'
+{
+  "devices": {
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4": [
+      {"name": "iPhone Duo", "udid": "11111111-1111-1111-1111-111111111111", "isAvailable": true}
+    ],
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+      {"name": "iPhone 18 Pro", "udid": "22222222-2222-2222-2222-222222222222", "isAvailable": true}
+    ],
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-3-iPhone19-4": [
+      {"name": "iPhone Duo", "udid": "33333333-3333-3333-3333-333333333333", "isAvailable": true}
+    ],
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-3": [
+      {"name": "iPhone 18 Pro", "udid": "44444444-4444-4444-4444-444444444444", "isAvailable": true}
+    ]
+  }
+}
+EOF
+)
+  [[ $selected == "44444444-4444-4444-4444-444444444444" ]] ||
+    fail "expected newest standard iOS 27.3 iPhone simulator, got: $selected"
+}
+
 test_repo_budget_refuses_before_tart_boot
 test_generated_derived_data_is_outside_repo_budget
 test_interrupted_run_after_host_panic_quarantines_future_runs
@@ -650,4 +680,5 @@ test_download_or_upgrade_fails_closed_on_non_404_pull_error
 test_prepare_reports_unpublished_default_image
 test_automation_mode_expect_short_circuits_when_enabled
 test_configs_and_manifests_parse_cleanly
+test_run_xcode_prefers_newest_standard_ios_simulator
 print 'tart runner safety tests passed'

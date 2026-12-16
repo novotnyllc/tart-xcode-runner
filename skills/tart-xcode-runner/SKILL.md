@@ -234,7 +234,7 @@ Run an XCUITest:
   test
 ```
 
-Omit `-destination` to use the first available iPhone simulator. Pass an
+Omit `-destination` to use the newest available standard iPhone simulator. Pass an
 explicit destination for macOS tests or when device choice matters.
 
 Signing is handled automatically on the credential-free path: the VM has no
