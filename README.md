@@ -218,22 +218,29 @@ protected operation through an app relaunch.
 
 Checked-in JSON configs select and validate golden images.
 
-- [`config/image-27-latest.json`](config/image-27-latest.json) — the default.
-  Uses Cirrus Labs' current Golden Gate Xcode image when creating a golden VM.
+- [`config/image-27.3.json`](config/image-27.3.json) — the default. Uses
+  `download-or-upgrade`: pulls Cirrus Labs' published Golden Gate `27.3` OCI
+  image as soon as it is available, and otherwise upgrades from the pinned
+  Golden Gate seed using Apple's `27.3` (`26C62`) installer and host Xcode
+  `27.3` (`27C47`).
+- [`config/image-27-beta.json`](config/image-27-beta.json) — macOS `27.4`
+  beta 1 (`26D5036g`) paired with Xcode `27.3` (`27C47`, until Xcode `27.4`
+  beta ships), built via `upgrade`.
+- [`config/image-27-latest.json`](config/image-27-latest.json) — Cirrus Labs'
+  moving Golden Gate `:latest` Xcode image without pinning a point release.
 - [`config/image-26.5.json`](config/image-26.5.json) — the pinned Tahoe
   image for projects that need macOS 26.
-- [`config/image-27-beta.json`](config/image-27-beta.json) — the original
-  macOS 27 and Xcode 27 beta 4 config.
 
-Run `tart-runner prepare --replace` to refresh an existing default VM from
-Cirrus Labs. The previous validated VM remains available for rollback.
+Run `prepare-image.zsh rebuild` to create or refresh the default 27.3 golden VM
+(or `tart-runner prepare --replace` once Cirrus Labs' `:27.3` OCI tag is
+published). The previous validated VM remains available for rollback.
 
 A project can pin its own environment by committing `.tart-xcode/image.json`
 at its repo root — the skill uses it automatically, and teammates (and their
 agents) reconstruct the identical VM. `prepare-image.zsh rebuild [CONFIG]`
 does the work; it no-ops when the current image already validates, and each
-config's `buildStrategy` (`download`, `upgrade`, or `packer`-from-IPSW)
-chooses how the image is constructed.
+config's `buildStrategy` (`download-or-upgrade`, `download`, `upgrade`, or
+`packer`-from-IPSW) chooses how the image is constructed.
 
 See [`skills/tart-xcode-runner/SKILL.md`](skills/tart-xcode-runner/SKILL.md)
 for the full agent-facing instructions: setup, image selection rules,

@@ -1,0 +1,35 @@
+{
+  "name": "macos-27.3-xcode-27.3",
+  "buildStrategy": "download-or-upgrade",
+  "publishedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3",
+  "macOSVersion": "27.3",
+  "macOSBuild": "26C62",
+  "ipsw": "https://updates.cdn-apple.com/2026FallFCS/4686dae0-e307-41d0-91de-505318423d84/UniversalMac_27.3_26C62_Restore.ipsw",
+  "installAssistant": "https://swcdn.apple.com/content/downloads/14/21/142-81311-A_95T7MUXHJI/cs1e1tighchvfvkr9nds7jeljkl08cf1e5/InstallAssistant.pkg",
+  "installAssistantSHA1": "431544110bac6a0923ae99b10773c054add56cc9",
+  "seedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode@sha256:d7641b1d985fd53fbac071c663bf249007b9b387e16b7d576144588acb1d93f9",
+  "xcodeVersion": "27.3",
+  "xcodeBuild": "27C47",
+  "xcodeApp": "/Applications/Xcode.app",
+  "sdks": [
+    "driverkit27.3",
+    "iphoneos27.3",
+    "iphonesimulator27.3",
+    "macosx27.3",
+    "appletvos27.3",
+    "appletvsimulator27.3",
+    "xros27.3",
+    "xrsimulator27.3",
+    "watchos27.3",
+    "watchsimulator27.3"
+  ],
+  "platforms": [
+    "iOS"
+  ],
+  "components": [
+    "MetalToolchain"
+  ],
+  "cpu": 8,
+  "memoryGB": 24,
+  "diskGB": 200
+}

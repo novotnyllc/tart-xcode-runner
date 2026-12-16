@@ -39,10 +39,15 @@ DEVELOPER_ID_SETUP=$PLUGIN_ROOT/skills/tart-xcode-runner/references/setup-develo
    1. A config checked into the project being tested: `.tart-xcode/image.json`
       at the repo root. Honor it without asking.
    2. If the project or user requires a specific OS or Xcode build, select
-      a matching config. Use `"$PLUGIN_ROOT/config/image-26.5.json"` for
-      the bundled Tahoe image.
-   3. Otherwise use `"$PLUGIN_ROOT/config/image-27-latest.json"` for
-      Cirrus Labs' latest Golden Gate Xcode image.
+      a matching config:
+      - `"$PLUGIN_ROOT/config/image-27-beta.json"` for macOS 27.4 beta 1
+        (`26D5036g`) paired with Xcode 27.3 (`27C47`, until Xcode 27.4 beta
+        ships).
+      - `"$PLUGIN_ROOT/config/image-27-latest.json"` for Cirrus Labs' moving
+        Golden Gate `:latest` tag without pinning a point release.
+      - `"$PLUGIN_ROOT/config/image-26.5.json"` for the bundled Tahoe image.
+   3. Otherwise use `"$PLUGIN_ROOT/config/image-27.3.json"` for the default
+      macOS 27.3 / Xcode 27.3 golden image.
 
    Then build or update the golden image from it:
 
@@ -61,20 +66,26 @@ DEVELOPER_ID_SETUP=$PLUGIN_ROOT/skills/tart-xcode-runner/references/setup-develo
    `"$RUNNER" prepare --replace`. Follow the config's checked-in
    `buildStrategy`:
 
-   - `download` (default): clone and validate the published OCI image.
-     A `:latest` seed resolves the current tag before cloning.
-   - `upgrade`: clone the pinned preconfigured seed, apply the
-     pinned `InstallAssistant.pkg`, and install the configured host Xcode app,
-     runtimes, CLI selection, license, Metal toolchain, and login settings —
-     preserving guest agent, SSH, auto-login, and no-lock setup. Requires the
-     beta Xcode app on the host at `xcodeApp` (Apple developer login needed to
-     download it). There is no interactive Setup Assistant.
+   - `download-or-upgrade` (default in `config/image-27.3.json`): check
+     `publishedImage` first (`ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3`)
+     and download/validate it directly as soon as it is published. When that
+     tag is not yet available (404 / manifest unknown), automatically fall back
+     to `upgrade` using the pinned seed, `InstallAssistant.pkg`, and host
+     Xcode app.
+   - `download`: clone and validate the published OCI image.
+     Moving OCI tags (non-digest) refresh before cloning.
+   - `upgrade`: clone the existing base VM (or the pinned preconfigured seed),
+     apply the pinned `InstallAssistant.pkg`, and install the configured host
+     Xcode app, runtimes, CLI selection, license, Metal toolchain, and login
+     settings — preserving guest agent, SSH, auto-login, Automation Mode, and
+     no-lock setup. Requires the matching Xcode app on the host at `xcodeApp`.
+     There is no interactive Setup Assistant.
 
      The seed does NOT need to match the target macOS: `upgrade` exists
-     precisely to build a newer macOS (a 27 beta) on top of the newest
-     published seed (a 26.x image). "No published image for the target
-     version" is the normal case `upgrade` solves, never a reason to fall
-     back to `packer`.
+     precisely to build a newer macOS (a point release before Cirrus Labs
+     publishes its tag, or a 27.4 beta) on top of the newest published seed.
+     "No published image for the target version" is the normal case `upgrade`
+     solves, never a reason to fall back to `packer`.
    - `packer`: build from a restore IPSW. Slow (hours) and heavy; use only
      when no seed image of any version can boot the target at all — a new
      device family or a seed-incompatible major release, both rare. Never
@@ -223,7 +234,7 @@ Run an XCUITest:
   test
 ```
 
-Omit `-destination` to use the first available iPhone simulator. Pass an
+Omit `-destination` to use the newest available standard iPhone simulator. Pass an
 explicit destination for macOS tests or when device choice matters.
 
 Signing is handled automatically on the credential-free path: the VM has no
@@ -324,7 +335,7 @@ All knobs are environment variables; defaults in parentheses:
 - `TART_XCUI_BASE_VM` — golden image to use (`tart-xcui-base`); derived:
   `<base>-candidate`, `<base>-previous`, `<base>-packed`
 - `TART_XCUI_IMAGE_CONFIG` — default config for `rebuild`
-  (`config/image-27-latest.json`)
+  (`config/image-27.3.json`)
 - `TART_XCUI_CPU`, `TART_XCUI_MEMORY` (MB), `TART_XCUI_DISK_SIZE` (GB) —
   resources applied by `prepare` when the config doesn't set them
   (8 / 24576 / 150); config values win on rebuilds
@@ -337,8 +348,8 @@ All knobs are environment variables; defaults in parentheses:
   ceilings (3600 / 7200)
 - `TART_XCUI_KEEP_FAILED=1` — retain a failed run's VM for inspection
 - `TART_XCUI_GUEST_PASSWORD` — guest admin password (`admin`)
-- `TART_XCUI_IMAGE` — OCI image for a bare `prepare` (the seed in
-  `config/image-27-latest.json`)
+- `TART_XCUI_IMAGE` — OCI image for a bare `prepare` (`publishedImage` in
+  `config/image-27.3.json`)
 - `TART_XCUI_RUNS_WAIT` — how long image operations wait for active runs
   to drain before giving up (1800)
 

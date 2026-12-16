@@ -19,7 +19,7 @@ CACHE="$SHARE/cache"
 IMAGE_BOOT_DIR="$STATE/boots/image-$$"
 BASE_VM=${TART_XCUI_BASE_VM:-tart-xcui-base}
 PACKED_VM=${TART_XCUI_PACKED_VM:-${BASE_VM}-packed}
-DEFAULT_CONFIG=${TART_XCUI_IMAGE_CONFIG:-"$ROOT/config/image-27-latest.json"}
+DEFAULT_CONFIG=${TART_XCUI_IMAGE_CONFIG:-"$ROOT/config/image-27.3.json"}
 PACKER_TART_COMMIT=c10d61142fdce6ca40c139a6575ce898e867b0f1
 READY_TIMEOUT=${TART_XCUI_READY_TIMEOUT:-600}
 UPGRADE_TIMEOUT=${TART_XCUI_UPGRADE_TIMEOUT:-7200}
@@ -139,18 +139,75 @@ ensure_coordinate_plugin() {
   /usr/bin/shasum -a 256 "$installed" | /usr/bin/awk '{printf "%s", $1}' >"$checksum"
 }
 
+is_oci_moving_tag() {
+  [[ $1 == */* && $1 != *@sha256:* ]]
+}
+
+is_missing_oci_manifest() {
+  print -r -- "$1" | /usr/bin/grep -qiE 'MANIFEST_UNKNOWN|manifest unknown|code: 404|404 Not Found'
+}
+
+prepare_replace_from_config() {
+  local vm=$1 config=${2:-}
+  local -a env_args=()
+  if [[ -n $config && -f $config ]]; then
+    local cfg_cpu cfg_mem cfg_disk
+    cfg_cpu=$(json_value "$config" cpu 2>/dev/null || true)
+    cfg_mem=$(json_value "$config" memoryGB 2>/dev/null || true)
+    cfg_disk=$(json_value "$config" diskGB 2>/dev/null || true)
+    [[ -n ${TART_XCUI_CPU:-} || -z $cfg_cpu ]] || env_args+=("TART_XCUI_CPU=$cfg_cpu")
+    [[ -n ${TART_XCUI_MEMORY:-} || -z $cfg_mem ]] || env_args+=("TART_XCUI_MEMORY=$(( cfg_mem * 1024 ))")
+    [[ -n ${TART_XCUI_DISK_SIZE:-} || -z $cfg_disk ]] || env_args+=("TART_XCUI_DISK_SIZE=$cfg_disk")
+  fi
+  if (( ${#env_args} > 0 )); then
+    /usr/bin/env "${env_args[@]}" "$RUNNER" prepare --replace "$vm"
+  else
+    "$RUNNER" prepare --replace "$vm"
+  fi
+}
+
 download_image() {
   [[ $# -ge 1 && $# -le 2 ]] || die "download requires OCI image and optional config"
   local image=$1 config=${2:-${TART_XCUI_IMAGE_CONFIG:-}}
   [[ -z $config ]] || config=${config:A}
-  [[ $image != */*:latest ]] || tart pull "$image"
+  if is_oci_moving_tag "$image"; then
+    tart pull "$image"
+  fi
   stop_vm "$PACKED_VM"
   delete_vm "$PACKED_VM"
   tart clone "$image" "$PACKED_VM"
   validate_exact_vm "$PACKED_VM" "$config" ||
     die "$PACKED_VM failed exact image validation"
-  "$RUNNER" prepare --replace "$PACKED_VM"
+  prepare_replace_from_config "$PACKED_VM" "$config"
   delete_vm "$PACKED_VM"
+}
+
+download_or_upgrade_image() {
+  local config=$1 published_image pull_output pull_status=0
+  published_image=$(json_value "$config" publishedImage 2>/dev/null || true)
+  if [[ -n $published_image ]]; then
+    print "Checking published OCI image: $published_image"
+    pull_output=$(tart pull "$published_image" 2>&1) || pull_status=$?
+    if (( pull_status == 0 )); then
+      print "Using published OCI image: $published_image"
+      stop_vm "$PACKED_VM"
+      delete_vm "$PACKED_VM"
+      tart clone "$published_image" "$PACKED_VM"
+      if validate_exact_vm "$PACKED_VM" "$config"; then
+        prepare_replace_from_config "$PACKED_VM" "$config"
+        delete_vm "$PACKED_VM"
+        return 0
+      fi
+      delete_vm "$PACKED_VM"
+      print -u2 -- "Published image $published_image did not satisfy $config; falling back to upgrade"
+    elif is_missing_oci_manifest "$pull_output"; then
+      print "Published image $published_image is not yet available; falling back to upgrade"
+    else
+      print -u2 -- "$pull_output"
+      die "failed checking published image $published_image (exit $pull_status)"
+    fi
+  fi
+  upgrade_image "$config"
 }
 
 vm_exists() {
@@ -330,6 +387,7 @@ rebuild_image() {
     packer) packer_image --config "$config" ;;
     upgrade) upgrade_image "$config" ;;
     download) download_image "$(json_value "$config" seedImage)" "$config" ;;
+    download-or-upgrade) download_or_upgrade_image "$config" ;;
     *) die "unsupported buildStrategy: $strategy" ;;
   esac
 }
@@ -340,7 +398,7 @@ upgrade_image() {
   local xcode_app xcode_version xcode_build archive
   macos_build=$(json_value "$config" macOSBuild)
   installer_url=$(json_value "$config" installAssistant)
-  installer_sha=$(json_value "$config" installAssistantSHA1)
+  installer_sha=$(json_value "$config" installAssistantSHA1 2>/dev/null || true)
   installer_file="$CACHE/InstallAssistant-$macos_build.pkg"
   xcode_app=$(json_value "$config" xcodeApp)
   xcode_version=$(json_value "$config" xcodeVersion)
@@ -349,11 +407,20 @@ upgrade_image() {
 
   [[ -d $xcode_app ]] || die "Xcode app does not exist: $xcode_app"
   if [[ ! -f $installer_file ]] ||
-      [[ $(/usr/bin/shasum "$installer_file" | /usr/bin/awk '{print $1}') != $installer_sha ]]; then
+      { [[ -n $installer_sha ]] &&
+        [[ $(/usr/bin/shasum "$installer_file" | /usr/bin/awk '{print $1}') != $installer_sha ]]; } ||
+      { [[ -z $installer_sha ]] &&
+        ! /usr/sbin/pkgutil --check-signature "$installer_file" 2>/dev/null |
+          /usr/bin/grep -Fq 'Status: signed Apple Software'; }; then
     print "Downloading pinned macOS installer..."
     /usr/bin/curl -fL -C - "$installer_url" -o "$installer_file"
   fi
-  print "$installer_sha  $installer_file" | /usr/bin/shasum -c -
+  if [[ -n $installer_sha ]]; then
+    print "$installer_sha  $installer_file" | /usr/bin/shasum -c -
+  fi
+  /usr/sbin/pkgutil --check-signature "$installer_file" |
+    /usr/bin/grep -Fq 'Status: signed Apple Software' ||
+    die "macOS installer is not signed by Apple: $installer_file"
   if [[ -f $archive ]] && ! /usr/bin/zipinfo -t "$archive" >/dev/null 2>&1; then
     /bin/mv "$archive" "${archive}.invalid"
   fi
@@ -418,7 +485,7 @@ upgrade_image() {
 
   validate_exact_vm "$PACKED_VM" "$config" ||
     die "$PACKED_VM failed exact image validation"
-  "$RUNNER" prepare --replace "$PACKED_VM"
+  prepare_replace_from_config "$PACKED_VM" "$config"
   runner_quiesce
   validate_exact_vm "$BASE_VM" "$config" ||
     die "$BASE_VM failed post-promotion validation"
@@ -480,7 +547,7 @@ packer_image() {
   [[ -d $xcode_app ]] || die "Xcode app does not exist: $xcode_app"
   (( ${#platforms} > 0 )) || platforms=(iOS)
   (( ${#components} > 0 )) || components=(MetalToolchain)
-  (( ${#sdks} > 0 )) || sdks=(iphoneos27.0 iphonesimulator27.0 macosx27.0)
+  (( ${#sdks} > 0 )) || sdks=(iphoneos27.3 iphonesimulator27.3 macosx27.3)
   local value platforms_hcl="[" components_hcl="[" sdks_hcl="["
   for value in "${platforms[@]}"; do
     [[ $value == iOS || $value == tvOS || $value == watchOS || $value == visionOS ]] ||
@@ -571,7 +638,7 @@ packer_image() {
   [[ -z $config ]] ||
     validate_exact_vm "$build_vm" "$config" ||
     die "$build_vm failed exact config validation"
-  "$RUNNER" prepare --replace "$build_vm"
+  prepare_replace_from_config "$build_vm" "$config"
   tart delete "$build_vm"
   prune_stale_downloads "" "$archive"
   print "Exact image promoted to $BASE_VM"

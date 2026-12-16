@@ -125,6 +125,8 @@ source "tart-cli" "macos-beta" {
     "<wait5s>admin<enter>",
     "<wait5s>sudo launchctl enable system/com.openssh.sshd<enter>",
     "<wait5s>sudo launchctl kickstart -k system/com.openssh.sshd<enter>",
+    "<wait5s>/usr/bin/automationmodetool enable-automationmode-without-authentication<enter>",
+    "<wait5s>admin<enter>",
   ]
 
   # macOS 27 beta may keep the restored VM in Tart's staging directory for
