@@ -4,7 +4,6 @@
   "macOSVersion": "27.4",
   "macOSBuild": "26D5036g",
   "installAssistant": "https://swcdn.apple.com/content/downloads/15/15/142-67657-A_OP314MG5N9/xkzdnbbumqpta8h1nsiut6m5q7momzkeiq/InstallAssistant.pkg",
-  "installAssistantSHA1": "b825609820e0107b986e4436b681ff5ef70361c4",
   "seedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode@sha256:d7641b1d985fd53fbac071c663bf249007b9b387e16b7d576144588acb1d93f9",
   "xcodeVersion": "27.3",
   "xcodeBuild": "27C47",

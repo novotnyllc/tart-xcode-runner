@@ -398,7 +398,7 @@ upgrade_image() {
   local xcode_app xcode_version xcode_build archive
   macos_build=$(json_value "$config" macOSBuild)
   installer_url=$(json_value "$config" installAssistant)
-  installer_sha=$(json_value "$config" installAssistantSHA1)
+  installer_sha=$(json_value "$config" installAssistantSHA1 2>/dev/null || true)
   installer_file="$CACHE/InstallAssistant-$macos_build.pkg"
   xcode_app=$(json_value "$config" xcodeApp)
   xcode_version=$(json_value "$config" xcodeVersion)
@@ -407,11 +407,20 @@ upgrade_image() {
 
   [[ -d $xcode_app ]] || die "Xcode app does not exist: $xcode_app"
   if [[ ! -f $installer_file ]] ||
-      [[ $(/usr/bin/shasum "$installer_file" | /usr/bin/awk '{print $1}') != $installer_sha ]]; then
+      { [[ -n $installer_sha ]] &&
+        [[ $(/usr/bin/shasum "$installer_file" | /usr/bin/awk '{print $1}') != $installer_sha ]]; } ||
+      { [[ -z $installer_sha ]] &&
+        ! /usr/sbin/pkgutil --check-signature "$installer_file" 2>/dev/null |
+          /usr/bin/grep -Fq 'Status: signed Apple Software'; }; then
     print "Downloading pinned macOS installer..."
     /usr/bin/curl -fL -C - "$installer_url" -o "$installer_file"
   fi
-  print "$installer_sha  $installer_file" | /usr/bin/shasum -c -
+  if [[ -n $installer_sha ]]; then
+    print "$installer_sha  $installer_file" | /usr/bin/shasum -c -
+  fi
+  /usr/sbin/pkgutil --check-signature "$installer_file" |
+    /usr/bin/grep -Fq 'Status: signed Apple Software' ||
+    die "macOS installer is not signed by Apple: $installer_file"
   if [[ -f $archive ]] && ! /usr/bin/zipinfo -t "$archive" >/dev/null 2>&1; then
     /bin/mv "$archive" "${archive}.invalid"
   fi
