@@ -1,26 +1,25 @@
 {
-  "name": "macos-27-beta4-xcode-27-beta4",
+  "name": "macos-27.4-beta1-xcode-27.3",
   "buildStrategy": "upgrade",
-  "macOSVersion": "27.0",
-  "macOSBuild": "26A5388g",
-  "ipsw": "https://updates.cdn-apple.com/2026SummerSeed/fullrestores/140-55718/5809AFC6-1923-4590-AAFC-904A0283E659/UniversalMac_27.0_26A5388g_Restore.ipsw",
-  "installAssistant": "https://swcdn.apple.com/content/downloads/47/53/140-56045-A_TA7QL72HVB/516mlhvc2065w9kah1p2zp8jhq5i2ernnm/InstallAssistant.pkg",
-  "installAssistantSHA1": "93b30a11792e5e7d941d76a1fb7f0c08054b98ff",
-  "seedImage": "ghcr.io/cirruslabs/macos-tahoe-xcode@sha256:61f6e857a3d65dd2f8daf9c51c7b837fa458bcc9181ae8556e645b534dab6bf6",
-  "xcodeVersion": "27.0",
-  "xcodeBuild": "27A5228h",
-  "xcodeApp": "/Applications/Xcode-beta.app",
+  "macOSVersion": "27.4",
+  "macOSBuild": "26D5036g",
+  "installAssistant": "https://swcdn.apple.com/content/downloads/15/15/142-67657-A_OP314MG5N9/xkzdnbbumqpta8h1nsiut6m5q7momzkeiq/InstallAssistant.pkg",
+  "installAssistantSHA1": "b825609820e0107b986e4436b681ff5ef70361c4",
+  "seedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode@sha256:d7641b1d985fd53fbac071c663bf249007b9b387e16b7d576144588acb1d93f9",
+  "xcodeVersion": "27.3",
+  "xcodeBuild": "27C47",
+  "xcodeApp": "/Applications/Xcode.app",
   "sdks": [
-    "driverkit27.0",
-    "iphoneos27.0",
-    "iphonesimulator27.0",
-    "macosx27.0",
-    "appletvos27.0",
-    "appletvsimulator27.0",
-    "xros27.0",
-    "xrsimulator27.0",
-    "watchos27.0",
-    "watchsimulator27.0"
+    "driverkit27.3",
+    "iphoneos27.3",
+    "iphonesimulator27.3",
+    "macosx27.3",
+    "appletvos27.3",
+    "appletvsimulator27.3",
+    "xros27.3",
+    "xrsimulator27.3",
+    "watchos27.3",
+    "watchsimulator27.3"
   ],
   "platforms": [
     "iOS"
@@ -29,6 +28,6 @@
     "MetalToolchain"
   ],
   "cpu": 8,
-  "memoryGB": 16,
+  "memoryGB": 24,
   "diskGB": 200
 }

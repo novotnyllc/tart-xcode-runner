@@ -423,6 +423,218 @@ test_every_vm_boot_disables_audio() {
   grep -Eq 'run_args=\(.*--no-audio' "$refs/tart-runner" || fail "test run args lack --no-audio"
 }
 
+test_download_or_upgrade_uses_published_image_when_available() {
+  local case_root="$TMP/dl-or-upgrade-published"
+  local data="$case_root/data" bin="$case_root/bin" log="$case_root/tart.log"
+  local output="$case_root/output.log" config="$case_root/image.json"
+  mkdir -p "$bin"
+  cat >"$config" <<'EOF'
+{
+  "name": "test-27.3",
+  "buildStrategy": "download-or-upgrade",
+  "publishedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3",
+  "seedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode@sha256:deadbeef",
+  "macOSBuild": "26C62",
+  "installAssistant": "https://example.invalid/InstallAssistant.pkg",
+  "installAssistantSHA1": "0000000000000000000000000000000000000000",
+  "xcodeVersion": "27.3",
+  "xcodeBuild": "27C47",
+  "xcodeApp": "/nonexistent/Xcode.app",
+  "platforms": [],
+  "cpu": 8,
+  "memoryGB": 24,
+  "diskGB": 200
+}
+EOF
+  cat >"$bin/tart" <<'EOF'
+#!/bin/zsh
+set -eu
+print -r -- "$*" >>"$FAKE_TART_LOG"
+case ${1:-} in
+  --version) print 'test-tart 1.0' ;;
+  list) ;;
+  pull|clone|set|stop|delete) ;;
+  run) sleep 10 ;;
+  exec) ;;
+  *) exit 70 ;;
+esac
+EOF
+  chmod +x "$bin/tart"
+  : >"$log"
+
+  env PATH="$bin:$PATH" FAKE_TART_LOG="$log" \
+    TART_XCUI_DATA_HOME="$data" TART_XCUI_BASE_VM=base \
+    "$ROOT/skills/tart-xcode-runner/references/prepare-image.zsh" \
+    rebuild "$config" >"$output" 2>&1 ||
+    fail "download-or-upgrade failed when published image was available: $(<"$output")"
+
+  grep -Fq 'Using published OCI image: ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3' "$output" ||
+    fail "download-or-upgrade did not report using published image"
+  grep -Fq 'pull ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3' "$log" ||
+    fail "download-or-upgrade did not pull published image"
+  grep -Fq 'clone ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3 base-packed' "$log" ||
+    fail "download-or-upgrade did not clone published image"
+  grep -Fq -- '--memory 24576 --disk-size 200' "$log" ||
+    fail "config resources were not forwarded to prepare --replace"
+}
+
+test_download_or_upgrade_falls_back_on_missing_manifest() {
+  local case_root="$TMP/dl-or-upgrade-fallback"
+  local data="$case_root/data" bin="$case_root/bin" log="$case_root/tart.log"
+  local output="$case_root/output.log" config="$case_root/image.json"
+  mkdir -p "$bin"
+  cat >"$config" <<'EOF'
+{
+  "name": "test-27.3",
+  "buildStrategy": "download-or-upgrade",
+  "publishedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3",
+  "seedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode@sha256:deadbeef",
+  "macOSBuild": "26C62",
+  "installAssistant": "https://example.invalid/InstallAssistant.pkg",
+  "installAssistantSHA1": "0000000000000000000000000000000000000000",
+  "xcodeVersion": "27.3",
+  "xcodeBuild": "27C47",
+  "xcodeApp": "/nonexistent/Xcode.app",
+  "platforms": []
+}
+EOF
+  cat >"$bin/tart" <<'EOF'
+#!/bin/zsh
+set -eu
+print -r -- "$*" >>"$FAKE_TART_LOG"
+case ${1:-} in
+  list) ;;
+  pull)
+    print -u2 'Error: UnexpectedHTTPStatusCode(when: "pulling manifest", code: 404, details: "{\"errors\":[{\"code\":\"MANIFEST_UNKNOWN\"}]}")'
+    exit 1
+    ;;
+  *) exit 70 ;;
+esac
+EOF
+  chmod +x "$bin/tart"
+  : >"$log"
+
+  run_failing "$output" env PATH="$bin:$PATH" FAKE_TART_LOG="$log" \
+    TART_XCUI_DATA_HOME="$data" TART_XCUI_BASE_VM=base \
+    "$ROOT/skills/tart-xcode-runner/references/prepare-image.zsh" \
+    rebuild "$config"
+
+  grep -Fq 'is not yet available; falling back to upgrade' "$output" ||
+    fail "missing manifest did not fall back to upgrade: $(<"$output")"
+  grep -Fq 'Xcode app does not exist: /nonexistent/Xcode.app' "$output" ||
+    fail "fallback did not enter upgrade_image: $(<"$output")"
+}
+
+test_download_or_upgrade_fails_closed_on_non_404_pull_error() {
+  local case_root="$TMP/dl-or-upgrade-neterr"
+  local data="$case_root/data" bin="$case_root/bin" log="$case_root/tart.log"
+  local output="$case_root/output.log" config="$case_root/image.json"
+  mkdir -p "$bin"
+  cat >"$config" <<'EOF'
+{
+  "name": "test-27.3",
+  "buildStrategy": "download-or-upgrade",
+  "publishedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3",
+  "seedImage": "ghcr.io/cirruslabs/macos-golden-gate-xcode@sha256:deadbeef",
+  "macOSBuild": "26C62",
+  "installAssistant": "https://example.invalid/InstallAssistant.pkg",
+  "installAssistantSHA1": "0000000000000000000000000000000000000000",
+  "xcodeVersion": "27.3",
+  "xcodeBuild": "27C47",
+  "xcodeApp": "/nonexistent/Xcode.app",
+  "platforms": []
+}
+EOF
+  cat >"$bin/tart" <<'EOF'
+#!/bin/zsh
+set -eu
+print -r -- "$*" >>"$FAKE_TART_LOG"
+case ${1:-} in
+  list) ;;
+  pull)
+    print -u2 'Error: network unreachable'
+    exit 1
+    ;;
+  *) exit 70 ;;
+esac
+EOF
+  chmod +x "$bin/tart"
+  : >"$log"
+
+  run_failing "$output" env PATH="$bin:$PATH" FAKE_TART_LOG="$log" \
+    TART_XCUI_DATA_HOME="$data" TART_XCUI_BASE_VM=base \
+    "$ROOT/skills/tart-xcode-runner/references/prepare-image.zsh" \
+    rebuild "$config"
+
+  grep -Fq 'failed checking published image' "$output" ||
+    fail "non-404 pull error did not fail closed: $(<"$output")"
+  ! grep -Fq 'falling back to upgrade' "$output" ||
+    fail "non-404 pull error unexpectedly fell back to upgrade"
+}
+
+test_prepare_reports_unpublished_default_image() {
+  local case_root="$TMP/prepare-unpublished"
+  local data="$case_root/data" bin="$case_root/bin" log="$case_root/tart.log"
+  local output="$case_root/output.log"
+  mkdir -p "$bin"
+  cat >"$bin/tart" <<'EOF'
+#!/bin/zsh
+set -eu
+print -r -- "$*" >>"$FAKE_TART_LOG"
+case ${1:-} in
+  list) ;;
+  pull)
+    print -u2 'Error: UnexpectedHTTPStatusCode(when: "pulling manifest", code: 404, details: "{\"errors\":[{\"code\":\"MANIFEST_UNKNOWN\"}]}")'
+    exit 1
+    ;;
+  *) exit 70 ;;
+esac
+EOF
+  chmod +x "$bin/tart"
+  : >"$log"
+
+  run_failing "$output" env PATH="$bin:$PATH" FAKE_TART_LOG="$log" \
+    TART_XCUI_DATA_HOME="$data" TART_XCUI_BASE_VM=base \
+    "$RUNNER" prepare
+
+  grep -Fq 'ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3 is not published yet' "$output" ||
+    fail "prepare did not explain unpublished 27.3 image: $(<"$output")"
+  grep -Fq 'prepare-image.zsh' "$output" ||
+    fail "prepare did not point to prepare-image.zsh rebuild: $(<"$output")"
+}
+
+test_automation_mode_expect_short_circuits_when_enabled() {
+  local case_root="$TMP/automation-mode"
+  local bin="$case_root/bin" output="$case_root/output.log"
+  mkdir -p "$bin"
+  cat >"$bin/automationmodetool" <<'EOF'
+#!/bin/sh
+echo "Automation Mode DOES NOT REQUIRE user authentication."
+EOF
+  chmod +x "$bin/automationmodetool"
+
+  env PATH="$bin:$PATH" \
+    /usr/bin/expect -f "$ROOT/skills/tart-xcode-runner/references/automation-mode.expect" \
+    admin admin >"$output" 2>&1 ||
+    fail "automation-mode.expect did not short-circuit when already enabled: $(<"$output")"
+
+  grep -Fq 'does not require authentication' "$output" ||
+    fail "automation-mode.expect produced unexpected output: $(<"$output")"
+}
+
+test_configs_and_manifests_parse_cleanly() {
+  local cfg
+  for cfg in "$ROOT"/config/*.json; do
+    /usr/bin/plutil -convert json -o - "$cfg" >/dev/null ||
+      fail "invalid JSON config: $cfg"
+  done
+  local claude_ver codex_ver
+  claude_ver=$(/usr/bin/plutil -extract version raw -o - "$ROOT/.claude-plugin/plugin.json")
+  codex_ver=$(/usr/bin/plutil -extract version raw -o - "$ROOT/.codex-plugin/plugin.json")
+  [[ -n $claude_ver && $claude_ver == "$codex_ver" ]] ||
+    fail "plugin manifest versions differ: claude=$claude_ver codex=$codex_ver"
+}
+
 test_repo_budget_refuses_before_tart_boot
 test_generated_derived_data_is_outside_repo_budget
 test_interrupted_run_after_host_panic_quarantines_future_runs
@@ -431,5 +643,11 @@ test_run_and_exec_share_private_control_socket_directory
 test_image_validation_uses_private_control_socket_directory
 test_doctor_recognizes_live_runner_started_in_pipeline
 test_stale_boot_socket_is_quarantined_but_live_one_fails_closed
-print 'tart runner safety tests passed'
 test_every_vm_boot_disables_audio
+test_download_or_upgrade_uses_published_image_when_available
+test_download_or_upgrade_falls_back_on_missing_manifest
+test_download_or_upgrade_fails_closed_on_non_404_pull_error
+test_prepare_reports_unpublished_default_image
+test_automation_mode_expect_short_circuits_when_enabled
+test_configs_and_manifests_parse_cleanly
+print 'tart runner safety tests passed'

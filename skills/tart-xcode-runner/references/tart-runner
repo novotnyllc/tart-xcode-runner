@@ -367,9 +367,21 @@ prepare_base() {
     return 0
   fi
   if [[ -z $image ]]; then
-    image=$(/usr/bin/plutil -extract seedImage raw -o - "$ROOT/config/image-27-latest.json")
+    local default_config=${TART_XCUI_IMAGE_CONFIG:-"$ROOT/config/image-27.3.json"}
+    image=$(/usr/bin/plutil -extract publishedImage raw -o - "$default_config" 2>/dev/null ||
+      /usr/bin/plutil -extract seedImage raw -o - "$default_config")
   fi
-  [[ $image != */*:latest ]] || tart pull "$image"
+  if [[ $image == */* && $image != *@sha256:* ]]; then
+    local pull_output pull_status=0
+    pull_output=$(tart pull "$image" 2>&1) || pull_status=$?
+    if (( pull_status != 0 )); then
+      if print -r -- "$pull_output" | grep -qiE 'MANIFEST_UNKNOWN|manifest unknown|code: 404|404 Not Found'; then
+        die "$image is not published yet; run '$REFERENCES/prepare-image.zsh' rebuild to build the default image via upgrade"
+      fi
+      print -u2 -- "$pull_output"
+      die "failed to pull $image (exit $pull_status)"
+    fi
+  fi
 
   stop_vm "$CANDIDATE_VM"
   delete_vm "$CANDIDATE_VM"
